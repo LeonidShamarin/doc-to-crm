@@ -103,7 +103,7 @@ main.py watch data/inbox --interval 3 --max-cycles 20
 .\scripts\run_tests_capped.ps1             # with a memory limit (Windows + Docker)
 ```
 
-**111 tests, not a single network call.** No key needed: the LLM is replaced by a fake client
+**129 tests, not a single network call.** No key needed: the LLM is replaced by a fake client
 that implements the same `VisionClient` protocol.
 
 `run_tests_capped.ps1` runs the suite in a container with `--memory 1g`, so the kernel holds the
@@ -112,6 +112,24 @@ down the editor. The previous version set the same ceiling through a Windows Job
 P/Invoke into `kernel32`, and Avast quarantined it as `IDP.HELU.PSD11` (a "process manipulation"
 heuristic, a false positive). Checked that the ceiling really holds: trying to allocate 3 GB under
 a 512 MB limit exits with code 137; the kernel kills the process, the host is fine.
+
+### Public demo
+
+`app.py` + `src/demo.py` + `web/demo/` is a separate, stateless version for a public page (Vercel).
+The service above keeps one shared queue in SQLite, which is right for a company and wrong for
+strangers: the first visitor would empty the queue for everyone and uploaded files would be visible
+to all. In the demo every visitor's edits and ledger live in their own browser.
+
+- The 40 sample documents show the saved run from `output/eval-run.json`: no model calls.
+- `POST /api/check` runs the same `src/validate.py` again after a person's correction.
+- `POST /api/extract` reads an uploaded file with the model. It runs only on a button press, takes
+  files up to 4 MB, does not store them, and is limited (`DEMO_UPLOADS_PER_HOUR`, default 5 per
+  address; `DEMO_UPLOADS_PER_DAY`, default 60). The counters live in process memory, so with several
+  serverless instances they are a guard against abuse, not an exact quota.
+
+```bash
+.venv/Scripts/python -m uvicorn app:app --env-file .env --port 7860
+```
 
 ### Docker
 
@@ -466,7 +484,7 @@ doc-to-crm/
 ├── web/index.html           # review UI
 ├── data/synthetic/          # 40 documents: 22 PDF, 8 photos, 10 hard photos
 ├── data/golden.jsonl        # golden data
-├── tests/                   # 111 tests, not a single network call
+├── tests/                   # 129 tests, not a single network call
 ├── scripts/run_tests_capped.ps1
 └── Dockerfile               # port 7860, healthcheck on /health
 ```

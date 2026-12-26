@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doc to CRM: invoices into ledger entries, checked by code</title>
+<meta name="description" content="Live demo: AI reads an invoice from a PDF or a photo, Python recomputes every amount, and only doubtful documents go to a person.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 16l5 5 9-10' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light dark;
+    --bg:#f5f6f8; --card:#fff; --ink:#14161a; --muted:#5f6773; --line:#dfe3e8; --accent:#2563eb; --soft:#eaf0fe;
+    --err:#b42318; --err-bg:#fdf0ee; --warn:#8a4b08; --warn-bg:#fef6e7; --ok:#067647; --ok-bg:#e9f9f0; }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#0f1115; --card:#171a20; --ink:#e6e8ec; --muted:#a0a7b2; --line:#2a2f39; --accent:#5b93fd; --soft:#1a2540;
+    --err:#fb8b84; --err-bg:#2c1716; --warn:#f0b429; --warn-bg:#2a2113; --ok:#4ade80; --ok-bg:#12241a; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:1280px; margin:0 auto; padding:0 20px; }
+  header { background:var(--card); border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; gap:16px; align-items:center; padding-top:12px; padding-bottom:12px; flex-wrap:wrap; }
+  .brand { font-weight:700; font-size:17px; margin-right:auto; }
+  a { color:var(--accent); }
+  button, .file { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:inherit; cursor:pointer; }
+  button:hover:not(:disabled), .file:hover { border-color:var(--accent); }
+  button.primary, .file { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  @media (prefers-color-scheme: dark) { button.primary, .file { color:#0b1020; } }
+  button:disabled { opacity:.55; cursor:default; }
+  :focus-visible, .file:focus-within { outline:3px solid var(--accent); outline-offset:2px; }
+  .intro { padding:28px 0 20px; }
+  h1 { font-size:clamp(23px,3.4vw,32px); line-height:1.2; margin:0 0 10px; max-width:26ch; text-wrap:balance; }
+  .intro p { margin:0; max-width:72ch; color:var(--muted); }
+  .bar { display:flex; gap:12px 16px; align-items:center; flex-wrap:wrap; margin-top:18px; }
+  .file input { position:absolute; opacity:0; width:1px; height:1px; }
+  .note { color:var(--muted); font-size:13.5px; max-width:62ch; }
+  .msg { margin-top:12px; padding:10px 14px; border-radius:8px; background:var(--soft); }
+  .msg.err { background:var(--err-bg); color:var(--err); }
+  .layout { display:grid; grid-template-columns:250px minmax(0,1fr); gap:18px; align-items:start; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; }
+  .side { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; }
+  .side h2, .ledger h2 { font-size:15px; margin:0; padding:14px 16px 6px; }
+  .list { list-style:none; margin:0; padding:0 8px 10px; }
+  .list button { width:100%; text-align:left; border-color:transparent; background:none; display:flex; justify-content:space-between; gap:8px; padding:8px; }
+  .list button[aria-current=true] { background:var(--soft); border-color:var(--accent); }
+  .dot { font-size:12.5px; white-space:nowrap; }
+  .s-needs_review { color:var(--err); } .s-auto_ok { color:var(--ok); } .s-posted { color:var(--ok); font-weight:600; } .s-rejected { color:var(--muted); }
+  .doc { padding:18px; }
+  .doc-head { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .doc-head h2 { font-size:18px; margin:0; overflow-wrap:anywhere; }
+  .badge { font-size:13px; padding:3px 11px; border-radius:20px; background:var(--soft); }
+  .badge.s-needs_review { background:var(--err-bg); } .badge.s-auto_ok, .badge.s-posted { background:var(--ok-bg); }
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start; }
+  @media (min-width:1001px) { .cols > :first-child { position:sticky; top:12px; } }
+  .preview { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fff; }
+  .preview img { display:block; width:100%; } .preview iframe { display:block; width:100%; height:640px; border:0; }
+  .open { display:inline-block; margin-top:8px; font-size:13.5px; }
+  .issues { list-style:none; margin:0 0 14px; padding:0; display:grid; gap:7px; }
+  .issues li { padding:9px 12px; border-radius:8px; background:var(--err-bg); color:var(--err); font-size:14px; }
+  .issues li.warning { background:var(--warn-bg); color:var(--warn); } .issues li.fine { background:var(--ok-bg); color:var(--ok); }
+  .issues b { font-variant-numeric:tabular-nums; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; }
+  .wide { grid-column:1/-1; }
+  label.f { display:block; font-size:13px; color:var(--muted); }
+  input.v { display:block; width:100%; margin-top:3px; padding:7px 9px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); font:inherit; font-variant-numeric:tabular-nums; }
+  input.v.bad { border-color:var(--err); background:var(--err-bg); }
+  .scroll { overflow-x:auto; margin-top:14px; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:6px 7px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; } .n { text-align:right; font-variant-numeric:tabular-nums; }
+  td input.v { margin:0; min-width:78px; text-align:right; padding:5px 7px; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  .ledger { margin:18px 0 0; } .ledger-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; padding-right:16px; }
+  .ledger p { padding:0 16px 14px; margin:0; color:var(--muted); } .ledger .scroll { margin:0; padding:0 10px 10px; }
+  footer { padding:26px 0 34px; color:var(--muted); font-size:14px; } footer p { margin:0 0 6px; max-width:80ch; }
+  @media (max-width:1000px) { .cols { grid-template-columns:minmax(0,1fr); } .preview iframe { height:460px; } }
+  @media (max-width:760px) { .layout { grid-template-columns:minmax(0,1fr); } .side { position:static; max-height:260px; } .wrap { padding:0 14px; } .doc { padding:14px; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <span class="brand">Doc to CRM</span>
+  <a href="https://github.com/LeonidShamarin/doc-to-crm" target="_blank" rel="noopener" data-t="code"></a>
+  <button id="lang" type="button"></button>
+</div></header>
+<main class="wrap">
+  <section class="intro">
+    <h1 data-t="title"></h1>
+    <p data-t="lead"></p>
+    <div class="bar">
+      <label class="file" id="fileLabel"><span data-t="upload"></span><input id="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label>
+      <span class="note" id="uploadNote"></span>
+    </div>
+    <div id="msg" class="msg" role="status" hidden></div>
+  </section>
+  <div class="layout">
+    <nav class="panel side"><h2 data-t="docs"></h2><ul class="list" id="list"></ul></nav>
+    <div>
+      <section class="panel doc" id="doc"></section>
+      <section class="panel ledger">
+        <div class="ledger-head"><h2 data-t="ledger"></h2><button id="csv" type="button" data-t="csv" hidden></button></div>
+        <div id="ledger"></div>
+      </section>
+    </div>
+  </div>
+  <footer><p data-t="foot1"></p><p data-t="foot2"></p><p><button id="reset" type="button" data-t="reset"></button></p></footer>
+</main>
+<script>
+"use strict";
+const T = {
+  en: {
+    code: "Code on GitHub", other: "Українською", title: "AI reads the invoice. Code checks the numbers.",
+    lead: "The model turns a PDF or a phone photo into fields. Then Python recomputes every line, the VAT and the total, and checks the company code. If anything does not add up, a person sees exactly what and where. Open a document, fix the number and post it.",
+    upload: "Try your own document", uploadNote: "PDF or photo, up to 4 MB. The file is not stored, but it is sent to Google Gemini: please do not upload confidential documents.",
+    uploadOff: "Reading new files is off right now. The sample documents below work.",
+    docs: "Documents", ledger: "Ledger", csv: "Download CSV", ledgerEmpty: "Nothing posted yet. Approve a document and it appears here.",
+    foot1: "The 40 sample documents are synthetic: companies, codes and amounts are made up. Their fields are saved results of a real model run on 12.08.2026, so opening them costs no model calls. Checks after your edits run live.",
+    foot2: "Your edits and the ledger stay in this browser only.", reset: "Start over",
+    needs_review: "to check", auto_ok: "passed", posted: "posted", rejected: "rejected",
+    own: "your file", open: "Open the document", noPreview: "The preview of your own file is available until you reload the page.",
+    fine: "Everything adds up: lines, VAT, total and company codes.", unsure: "The numbers add up, but the model was not sure about these fields", recheck: "Check again", post: "Post to ledger", postAnyway: "Post as is", reject: "Reject", undo: "Return to work",
+    checking: "Checking…", reading: "The model is reading the document…", read: s => `Read in ${s} s and checked.`,
+    expected: "should be", actual: "read as", line: "Line", loadFail: "Could not load the documents. Reload the page.", checkFail: "The check did not run. Try again.",
+    item: "Item", qty: "Qty", unit: "Unit", price: "Price", sum: "Amount",
+    f: { supplier_name: "Supplier", supplier_edrpou: "Supplier code (EDRPOU)", buyer_name: "Buyer", buyer_edrpou: "Buyer code (EDRPOU)", invoice_number: "Number", invoice_date: "Date", currency: "Currency", subtotal: "Before VAT", vat_rate: "VAT rate, %", vat_amount: "VAT", total: "Total due" },
+    i: { missing_required: "A required field is missing", tax_code_length: "The company code has a wrong length", tax_code_checksum: "The company code fails its check digit: most likely one digit was misread", date_unparseable: "The date cannot be read", date_in_future: "The date is in the future", date_implausible: "The year looks wrong", currency_unknown: "Unknown currency", no_line_items: "No lines were found", negative_amount: "A negative amount", line_amount_mismatch: "Quantity × price does not equal the line amount", subtotal_mismatch: "The lines do not add up to the amount before VAT", vat_rate_unknown: "An unusual VAT rate", vat_mismatch: "The VAT does not match the rate", total_mismatch: "The amount before VAT plus VAT does not equal the total", total_implausible: "The total looks implausible", negative_total: "The total is negative" },
+    e: { extraction_off: "Reading new files is off right now.", empty_file: "The file is empty.", file_too_big: "The file is larger than 4 MB.", unsupported_type: "This is not a PDF, JPG, PNG or WEBP file.", demo_hour_limit: "The hourly limit of the demo is used up. Try again in an hour; the samples work without limits.", demo_day_limit: "The daily limit of the demo is used up. The samples work without limits.", model_quota: "The model quota for today is used up. The samples work without limits.", model_timeout: "The model took too long. Try again or take a smaller file.", model_failed: "The model could not read this file. Try another one." },
+    unknown: "Something went wrong. Try again."
+  },
+  uk: {
+    code: "Код на GitHub", other: "English", title: "ШІ читає рахунок. Код перевіряє цифри.",
+    lead: "Модель перетворює PDF або фото з телефона на поля. Далі Python перераховує кожен рядок, ПДВ і підсумок та перевіряє код компанії. Якщо щось не сходиться, людина бачить, що саме і де. Відкрийте документ, виправте число і проведіть його.",
+    upload: "Спробувати свій документ", uploadNote: "PDF або фото до 4 МБ. Файл не зберігається, але передається в Google Gemini: не завантажуйте конфіденційні документи.",
+    uploadOff: "Читання нових файлів зараз вимкнене. Зразки нижче працюють.",
+    docs: "Документи", ledger: "Облік", csv: "Завантажити CSV", ledgerEmpty: "Ще нічого не проведено. Підтвердьте документ, і він з'явиться тут.",
+    foot1: "40 зразків синтетичні: компанії, коди й суми вигадані. Їхні поля це збережений результат справжнього запуску моделі 12.08.2026, тож перегляд не витрачає викликів моделі. Перевірки після ваших правок виконуються наживо.",
+    foot2: "Ваші правки й облік лишаються тільки в цьому браузері.", reset: "Почати спочатку",
+    needs_review: "перевірити", auto_ok: "пройшов", posted: "проведено", rejected: "відхилено",
+    own: "ваш файл", open: "Відкрити документ", noPreview: "Перегляд власного файлу доступний, доки ви не перезавантажите сторінку.",
+    fine: "Усе сходиться: рядки, ПДВ, підсумок і коди компаній.", unsure: "Числа сходяться, але модель не була впевнена в цих полях", recheck: "Перевірити ще раз", post: "Провести в облік", postAnyway: "Провести як є", reject: "Відхилити", undo: "Повернути в роботу",
+    checking: "Перевіряю…", reading: "Модель читає документ…", read: s => `Прочитано за ${s} с і перевірено.`,
+    expected: "має бути", actual: "прочитано", line: "Рядок", loadFail: "Не вдалося завантажити документи. Оновіть сторінку.", checkFail: "Перевірка не виконалася. Спробуйте ще раз.",
+    item: "Позиція", qty: "К-сть", unit: "Од.", price: "Ціна", sum: "Сума",
+    f: { supplier_name: "Постачальник", supplier_edrpou: "ЄДРПОУ постачальника", buyer_name: "Покупець", buyer_edrpou: "ЄДРПОУ покупця", invoice_number: "Номер", invoice_date: "Дата", currency: "Валюта", subtotal: "Сума без ПДВ", vat_rate: "Ставка ПДВ, %", vat_amount: "ПДВ", total: "До сплати" },
+    i: { missing_required: "Немає обов'язкового поля", tax_code_length: "Код компанії неправильної довжини", tax_code_checksum: "Код компанії не проходить контрольну цифру: найімовірніше, одну цифру прочитано неправильно", date_unparseable: "Дату не вдалося розібрати", date_in_future: "Дата в майбутньому", date_implausible: "Рік виглядає неправдоподібно", currency_unknown: "Невідома валюта", no_line_items: "Не знайдено жодного рядка", negative_amount: "Від'ємна сума", line_amount_mismatch: "Кількість × ціна не дорівнює сумі рядка", subtotal_mismatch: "Сума рядків не дорівнює сумі без ПДВ", vat_rate_unknown: "Нетипова ставка ПДВ", vat_mismatch: "ПДВ не відповідає ставці", total_mismatch: "Сума без ПДВ разом із ПДВ не дорівнює підсумку", total_implausible: "Підсумок виглядає неправдоподібно", negative_total: "Від'ємний підсумок" },
+    e: { extraction_off: "Читання нових файлів зараз вимкнене.", empty_file: "Файл порожній.", file_too_big: "Файл більший за 4 МБ.", unsupported_type: "Це не PDF, JPG, PNG чи WEBP.", demo_hour_limit: "Годинний ліміт демо вичерпано. Спробуйте за годину; зразки працюють без обмежень.", demo_day_limit: "Денний ліміт демо вичерпано. Зразки працюють без обмежень.", model_quota: "Квота моделі на сьогодні вичерпана. Зразки працюють без обмежень.", model_timeout: "Модель відповідала надто довго. Спробуйте ще раз або менший файл.", model_failed: "Модель не змогла прочитати цей файл. Спробуйте інший." },
+    unknown: "Щось пішло не так. Спробуйте ще раз."
+  }
+};
+const FIELDS = ["supplier_name", "supplier_edrpou", "buyer_name", "buyer_edrpou", "invoice_number", "invoice_date", "currency", "subtotal", "vat_rate", "vat_amount", "total"];
+const NUM = new Set(["subtotal", "vat_rate", "vat_amount", "total"]);
+const WIDE = new Set(["supplier_name", "buyer_name"]);
+const KEY = "doc-to-crm-demo-v1", MAX_OWN = 10;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватне вікно */ } };
+
+const asked = new URLSearchParams(location.search).get("lang");
+let lang = T[asked] ? asked : read(KEY + "-lang") || (/^uk/i.test(navigator.language) ? "uk" : "en");
+if (!T[lang]) lang = "en";
+let limit = 0.75, base = [], docs = [], current = null, canRead = false, busy = false, seq = 0, note = null;
+const urls = new Map();   // перегляд власних файлів: лише до перезавантаження
+const t = () => T[lang];
+const doc = () => docs.find(d => d.id === current);
+const state = d => d.decision || d.status;
+
+function save() {
+  // Зберігаються лише змінені зразки і власні документи.
+  write(KEY, docs.filter(d => d.own || d.touched));
+}
+function restore() {
+  const saved = read(KEY);
+  const by = new Map((Array.isArray(saved) ? saved : []).filter(d => d && d.id && d.extraction).map(d => [d.id, d]));
+  docs = [...[...by.values()].filter(d => d.own).slice(0, MAX_OWN), ...base.map(d => by.get(d.id) || structuredClone(d))];
+  if (!doc()) current = docs[0]?.id ?? null;
+}
+function say(fn, bad) { note = fn ? { fn, bad } : null; drawNote(); }
+function drawNote() {
+  $("msg").hidden = !note;
+  if (note) { $("msg").textContent = note.fn(); $("msg").className = "msg" + (note.bad ? " err" : ""); }
+}
+const errorText = code => t().e[code] || t().unknown;
+
+function issueHtml(i) {
+  const row = /\[(\d+)\]/.exec(i.field || "");
+  const what = i.code === "missing_required" || /^tax_code/.test(i.code) ? t().f[i.field] : "";
+  const pair = [];
+  // "expected" інколи речення українською (дата, довжина коду): показуємо лише числа.
+  if (i.expected != null && /^[\d.\/ ]+$/.test(i.expected)) pair.push(`${t().expected} <b>${esc(i.expected)}</b>`);
+  if (i.actual != null) pair.push(`${t().actual} <b>${esc(i.actual)}</b>`);
+  return `<li class="${i.severity === "warning" ? "warning" : "error"}">${row ? `${t().line} ${row[1]}: ` : ""}${esc(t().i[i.code] || i.message)}${what ? ` (${esc(what)})` : ""}${pair.length ? `: ${pair.join(", ")}` : ""}</li>`;
+}
+function drawList() {
+  $("list").innerHTML = docs.map(d => `<li><button type="button" data-id="${esc(d.id)}" aria-current="${d.id === current}"><span>${d.own ? esc(t().own) + " " + esc(d.n) : esc(d.id)}</span><span class="dot s-${state(d)}">${esc(t()[state(d)])}</span></button></li>`).join("");
+}
+function drawDoc() {
+  const d = doc(), box = $("doc");
+  if (!d) { box.innerHTML = ""; return; }
+  const e = d.extraction, src = d.own ? urls.get(d.id) : `/samples/${encodeURIComponent(d.file)}`;
+  const bad = new Set(d.issues.map(i => i.field)), closed = Boolean(d.decision), ro = closed ? "disabled" : "";
+  const errors = d.issues.some(i => i.severity === "error");
+  const low = FIELDS.filter(k => (e.confidence?.[k] ?? 1) < limit);
+  const preview = !src ? `<p class="note">${t().noPreview}</p>`
+    : `<div class="preview">${d.mime === "application/pdf" ? `<iframe src="${esc(src)}#toolbar=0&navpanes=0&view=FitH" title="${esc(d.file)}"></iframe>` : `<img src="${esc(src)}" alt="${esc(d.file)}">`}</div><a class="open" href="${esc(src)}" target="_blank" rel="noopener">${t().open}</a>`;
+  const rows = e.line_items.map((it, n) => `<tr><td>${esc(it.description)}</td>${["quantity", "unit", "unit_price", "amount"].map(k => k === "unit" ? `<td>${esc(it.unit)}</td>` : `<td class="n"><input class="v ${k === "amount" && bad.has(`line_items[${n + 1}].amount`) ? "bad" : ""}" inputmode="decimal" data-row="${n}" data-k="${k}" value="${esc(it[k])}" aria-label="${esc(`${t().line} ${n + 1}: ${t()[{ quantity: "qty", unit_price: "price", amount: "sum" }[k]]}`)}" ${ro}></td>`).join("")}</tr>`).join("");
+  box.innerHTML = `<div class="doc-head"><h2>${esc(d.own ? d.file : d.id)}</h2><span class="badge s-${state(d)}">${esc(t()[state(d)])}</span></div>
+  <div class="cols"><div>${preview}</div><div>
+    <ul class="issues">${d.issues.length ? d.issues.map(issueHtml).join("") : low.length ? "" : `<li class="fine">${t().fine}</li>`}${low.length ? `<li class="warning">${t().unsure}: ${low.map(k => esc(t().f[k])).join(", ")}</li>` : ""}</ul>
+    <div class="grid">${FIELDS.map(k => `<label class="f ${WIDE.has(k) ? "wide" : ""}">${t().f[k]}<input class="v ${bad.has(k) ? "bad" : ""}" data-f="${k}" ${NUM.has(k) ? 'inputmode="decimal"' : ""} value="${esc(e[k])}" ${ro}></label>`).join("")}</div>
+    ${rows ? `<div class="scroll"><table><thead><tr><th>${t().item}</th><th class="n">${t().qty}</th><th>${t().unit}</th><th class="n">${t().price}</th><th class="n">${t().sum}</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    <div class="actions">${closed ? `<button type="button" data-a="undo">${t().undo}</button>` : `<button type="button" data-a="post" class="${errors ? "" : "primary"}">${errors ? t().postAnyway : t().post}</button><button type="button" data-a="check" class="${errors ? "primary" : ""}">${t().recheck}</button><button type="button" data-a="reject">${t().reject}</button>`}</div>
+  </div></div>`;
+}
+const posted = () => docs.filter(d => d.decision === "posted");
+const COLS = ["invoice_date", "invoice_number", "supplier_name", "supplier_edrpou", "subtotal", "vat_amount", "total", "currency"];
+function drawLedger() {
+  const p = posted(); $("csv").hidden = !p.length;
+  $("ledger").innerHTML = !p.length ? `<p>${t().ledgerEmpty}</p>` : `<div class="scroll"><table><thead><tr>${COLS.map(c => `<th class="${NUM.has(c) ? "n" : ""}">${t().f[c]}</th>`).join("")}</tr></thead><tbody>${p.map(d => `<tr>${COLS.map(c => `<td class="${NUM.has(c) ? "n" : ""}">${esc(NUM.has(c) && d.extraction[c] != null ? Number(d.extraction[c]).toFixed(2) : d.extraction[c])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function draw() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t()[el.dataset.t]; });
+  $("lang").textContent = t().other; $("lang").lang = lang === "en" ? "uk" : "en";
+  $("uploadNote").textContent = canRead ? t().uploadNote : t().uploadOff; $("fileLabel").hidden = !canRead;
+  drawNote(); drawList(); drawDoc(); drawLedger();
+}
+// Порожнє поле = немає значення; "1 234,50" = 1234.5; текст замість числа = немає значення.
+function num(s) { const v = s.replace(/[\s\u00a0]/g, "").replace(",", "."); return v === "" || !Number.isFinite(Number(v)) ? null : Number(v); }
+function collect(d) {
+  let changed = false;
+  const put = (o, k, v) => { if ((o[k] ?? null) !== v) { o[k] = v; changed = true; } };
+  $("doc").querySelectorAll("input[data-f]").forEach(el => put(d.extraction, el.dataset.f, NUM.has(el.dataset.f) ? num(el.value) : el.value.trim() || null));
+  $("doc").querySelectorAll("input[data-row]").forEach(el => put(d.extraction.line_items[el.dataset.row], el.dataset.k, num(el.value)));
+  if (changed) d.touched = true;
+  return changed;
+}
+async function check(d) {
+  const r = await fetch("/api/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ extraction: d.extraction, received_on: d.received_on }) });
+  if (!r.ok) throw new Error(r.status);
+  const x = await r.json();
+  Object.assign(d, { status: x.status, issues: x.issues, extraction: x.extraction, touched: true });
+}
+async function act(a) {
+  const d = doc(); if (!d || busy) return;
+  if (a === "undo") { d.decision = null; }
+  else if (a === "reject") { collect(d); d.decision = "rejected"; d.touched = true; }
+  else {
+    const changed = collect(d);
+    if (a === "check" || changed) {
+      busy = true; say(() => t().checking);
+      try { await check(d); say(null); } catch { say(() => t().checkFail, true); a = "check"; } finally { busy = false; }
+      // Правка могла додати нову розбіжність: тоді спершу показуємо її.
+      if (a === "post" && d.issues.some(i => i.severity === "error")) a = "check";
+    }
+    if (a === "post") { d.decision = "posted"; d.touched = true; say(null); }
+  }
+  save(); draw();
+}
+async function upload(file) {
+  if (busy || !file) return;
+  if (file.size > 4 * 1024 * 1024) { say(() => errorText("file_too_big"), true); return; }
+  busy = true; $("file").disabled = true; say(() => t().reading);
+  try {
+    const body = new FormData(); body.append("file", file);
+    const r = await fetch("/api/extract", { method: "POST", body });
+    const x = await r.json().catch(() => ({}));
+    if (!r.ok) { say(() => errorText(x.detail), true); return; }
+    const own = docs.filter(d => d.own);
+    const d = { id: `own-${Date.now()}-${seq++}`, n: Math.max(0, ...own.map(o => o.n)) + 1, own: true, file: file.name, mime: file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "image/jpeg"), received_on: new Date().toISOString().slice(0, 10), status: x.status, issues: x.issues, extraction: x.extraction };
+    urls.set(d.id, URL.createObjectURL(file));
+    docs = [d, ...own.slice(0, MAX_OWN - 1), ...docs.filter(o => !o.own)];
+    current = d.id; save(); say(() => t().read(x.api_latency_s)); draw();
+  } catch { say(() => t().unknown, true); }
+  finally { busy = false; $("file").disabled = false; $("file").value = ""; }
+}
+function csv() {
+  // Значення, що починається з = + - @, Excel прочитав би як формулу.
+  const cell = v => { let s = String(v ?? ""); if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+  const text = "\ufeff" + [COLS.map(c => cell(t().f[c])), ...posted().map(d => COLS.map(c => cell(d.extraction[c])))].map(r => r.join(";")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = "ledger.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("list").addEventListener("click", e => { const b = e.target.closest("button[data-id]"); if (!b || busy) return; const d = doc(); if (d && !d.decision && collect(d)) save(); current = b.dataset.id; say(null); draw(); if (innerWidth <= 760) $("doc").scrollIntoView(); });
+$("doc").addEventListener("click", e => { const b = e.target.closest("button[data-a]"); if (b) act(b.dataset.a); });
+$("doc").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input.v")) act("check"); });
+$("lang").addEventListener("click", () => { const d = doc(); if (d && !d.decision && !busy && collect(d)) save(); lang = lang === "en" ? "uk" : "en"; write(KEY + "-lang", lang); draw(); });
+$("file").addEventListener("change", e => upload(e.target.files[0]));
+$("csv").addEventListener("click", csv);
+$("reset").addEventListener("click", () => { if (busy) return; try { localStorage.removeItem(KEY); } catch { /* немає сховища */ } urls.forEach(u => URL.revokeObjectURL(u)); urls.clear(); current = null; say(null); restore(); draw(); scrollTo(0, 0); });
+draw();
+fetch("/api/samples").then(r => { if (!r.ok) throw 0; return r.json(); }).then(x => { base = x.items; limit = x.threshold; canRead = x.extraction_enabled; restore(); draw(); }).catch(() => say(() => t().loadFail, true));
+</script>
+</body>
+</html>
