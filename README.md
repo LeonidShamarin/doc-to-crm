@@ -2,6 +2,8 @@
 
 # doc-to-crm
 
+**Live demo:** https://doc-to-crm.vercel.app
+
 A processor for primary accounting documents: a PDF or a photo of an invoice goes in, a
 structured ledger entry comes out. Doubtful documents do not pass silently; they go to a manual
 review queue **with an explanation of what exactly did not match**.
