@@ -92,7 +92,7 @@ main.py watch data/inbox --interval 3 --max-cycles 20
 
 | Variable | Default | Why |
 |---|---|---|
-| `GEMINI_API_KEY` | — | Required for extraction |
+| `GEMINI_API_KEY` | - | Required for extraction |
 | `DOC_MODEL` | `gemini-3.5-flash-lite` | Model |
 | `MIN_FIELD_CONFIDENCE` | `0.75` | Threshold below which a field is highlighted and the document goes to a person |
 | `DOC_RPM` | `5` | Requests per minute limit (free tier quota) |
@@ -331,7 +331,7 @@ Three configurations, computed from one run.
 | Configuration | Caught | Missed | False alarms | Recall | Precision | Automatic |
 |---|---|---|---|---|---|---|
 | validation + confidence | 8 | 1 | 0 | **88.9%** | 100.0% | 80.0% |
-| confidence only | 0 | 9 | 0 | **0.0%** | — | 100.0% |
+| confidence only | 0 | 9 | 0 | **0.0%** | - | 100.0% |
 | validation only | 8 | 1 | 0 | **88.9%** | 100.0% | 80.0% |
 
 The second and third rows are the project's conclusion. The Python checks do all the work; the
