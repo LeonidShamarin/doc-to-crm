@@ -470,6 +470,7 @@ Ordered by what would give the most on the measured numbers, not by what is more
 
 ```
 doc-to-crm/
+├── app.py                   # Vercel entry point of the public demo
 ├── main.py                  # CLI: gen-dataset / process / watch / serve / eval
 ├── src/
 │   ├── schema.py            # Pydantic contract + per-field confidence
@@ -483,6 +484,8 @@ doc-to-crm/
 │   ├── app.py               # FastAPI: /health, /documents, /queue, /review
 │   ├── render.py            # dataset generator: one layout, two backends
 │   └── evaluate.py          # metrics: per-field accuracy + routing
+├── src/demo.py              # public demo: no state on the server
+├── web/demo/index.html      # the demo page
 ├── web/index.html           # review UI
 ├── data/synthetic/          # 40 documents: 22 PDF, 8 photos, 10 hard photos
 ├── data/golden.jsonl        # golden data

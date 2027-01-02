@@ -488,6 +488,7 @@ ROI рахується консервативно: 180 с на документ 
 
 ```
 doc-to-crm/
+├── app.py                   # точка входу публічного демо на Vercel
 ├── main.py                  # CLI: gen-dataset / process / watch / serve / eval
 ├── src/
 │   ├── schema.py            # Pydantic-контракт + впевненість по полях
@@ -501,6 +502,8 @@ doc-to-crm/
 │   ├── app.py               # FastAPI: /health, /documents, /queue, /review
 │   ├── render.py            # генератор датасету: один макет, два бекенди
 │   └── evaluate.py          # метрики: точність по полях + маршрутизація
+├── src/demo.py              # публічне демо: без стану на сервері
+├── web/demo/index.html      # сторінка демо
 ├── web/index.html           # review-UI
 ├── data/synthetic/          # 40 документів: 22 PDF, 8 фото, 10 важких фото
 ├── data/golden.jsonl        # еталон
